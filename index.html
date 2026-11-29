@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTB-ruteplanlegger Kristiansand (prototype)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root {
+  --bg: #f3f4f1; --panel: #ffffff; --ink: #1c2a24; --muted: #5b675f; --line: #d8ddd5;
+  --accent: #1d6a4c; --accent-ink: #ffffff; --accent-soft: #e2efe8;
+  --warn: #a8480a; --warn-soft: #fbeee3; --bad: #a3231a;
+  --map: #eceee9; --transport: #3d5a80;
+  --c-sti: #cf5a22; --c-skogsvei: #98771a; --c-turvei: #4a8a39; --c-sykkelsti: #2f74c0;
+  --c-offentlig_vei: #6f7881; --c-fortau: #aab1b8; --c-annet: #aaa;
+  --lav: #c2410c; --ok: #5f8573;
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #14191a; --panel: #1b2225; --ink: #e5ebe7; --muted: #9aa8a0; --line: #2d3a3d;
+    --accent: #5cc79b; --accent-ink: #0d1a14; --accent-soft: #1f3a2f;
+    --warn: #f0a46a; --warn-soft: #3a2a1d; --bad: #f08a82;
+    --map: #101516; --transport: #8fb2dd;
+    --c-sti: #f08a56; --c-skogsvei: #d9b84a; --c-turvei: #7cc36a; --c-sykkelsti: #6aa6ec;
+    --c-offentlig_vei: #8a949d; --c-fortau: #59646e; --c-annet: #666;
+    --lav: #f08a56; --ok: #5f8573;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.4; }
+[hidden] { display: none !important; }
+.app { display: flex; height: 100%; }
+.mapwrap { position: relative; flex: 1; min-width: 0; background: var(--map); }
+#map { position: absolute; inset: 0; background: var(--map); cursor: crosshair; }
+.leaflet-container { font-family: var(--font); }
+.panel { width: 360px; max-width: 42%; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 16px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
+h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend, .lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label, .seg button { flex: 1; text-align: center; padding: 8px 6px; cursor: pointer; background: transparent; border: 0; color: var(--ink); font: inherit; border-right: 1px solid var(--line); }
+.seg label:last-child, .seg button:last-child { border-right: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked), .seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.seg label:has(input:focus-visible), .seg button:focus-visible, .btn:focus-visible, select:focus-visible, input[type=range]:focus-visible, input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checks { display: flex; flex-direction: column; gap: 6px; }
+.checks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.checks input { width: 16px; height: 16px; accent-color: var(--accent); }
+.row { display: flex; align-items: center; gap: 10px; }
+.row input[type=range] { flex: 1; accent-color: var(--accent); }
+.val { min-width: 54px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
+.btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.btn:hover { background: var(--accent-soft); }
+.vias { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.chip button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 6px; border-radius: 999px; }
+.chip button:hover { color: var(--bad); }
+.hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tile { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.tile span { color: var(--muted); font-size: 12px; }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line); margin: 8px 0 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.msgs { display: flex; flex-direction: column; gap: 6px; }
+.msg { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 6px 10px; border-radius: 0 6px 6px 0; font-size: 13px; }
+.msg.bad { border-color: var(--bad); }
+.msg.info { border-color: var(--transport); background: transparent; border: 1px solid var(--line); border-left: 3px solid var(--transport); }
+#prof { width: 100%; height: 84px; display: block; }
+.foot { color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.hover { position: absolute; left: 10px; bottom: 28px; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; pointer-events: none; max-width: 70%; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
+.status { position: absolute; left: 56px; top: 10px; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+.fit { position: absolute; right: 10px; top: 10px; z-index: 1000; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 15px; cursor: pointer; }
+.loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--map); z-index: 2000; text-align: center; padding: 24px; }
+@media (max-width: 760px) {
+  .app { flex-direction: column; }
+  .mapwrap { flex: 0 0 52%; }
+  .panel { width: 100%; max-width: none; flex: 1; border-left: 0; border-top: 1px solid var(--line); padding: 14px 16px 24px; }
+  .hover { max-width: 90%; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="mapwrap">
+    <div id="map" aria-label="Kart over Kristiansand"></div>
+    <div class="status" id="status">Laster data…</div>
+    <button class="fit" id="zfit" type="button" aria-label="Tilpass kartet til området" title="Tilpass kartet">⤢</button>
+    <div class="hover" id="hover" hidden></div>
+    <div class="loading" id="loading">Laster veinettet…</div>
+  </div>
+
+  <aside class="panel" aria-label="Valg og resultat">
+    <div>
+      <h1>MTB-ruteplanlegger</h1>
+      <div class="sub">Kristiansand · prototype v1 for IS-930</div>
+    </div>
+
+    <fieldset>
+      <legend>Punkter på kartet</legend>
+      <div class="seg" role="group" aria-label="Hva du setter ved klikk">
+        <button type="button" data-place="start" aria-pressed="false">Start</button>
+        <button type="button" data-place="stop" aria-pressed="false">Stopp</button>
+        <button type="button" data-place="via" aria-pressed="true">Via</button>
+      </div>
+      <div class="hint">Velg Start, Stopp eller Via, og klikk i kartet. Klikk på en via-markør for å fjerne den.</div>
+      <div class="vias" id="viaList"></div>
+      <div class="row" style="margin-top:10px">
+        <label for="buffer" style="white-space:nowrap">Via-buffer</label>
+        <input type="range" id="buffer" min="50" max="400" step="10" value="150">
+        <span class="val" id="bufferV">150 m</span>
+      </div>
+      <div class="hint">Ruten må innom en node innenfor bufferen, og velger selv det beste stedet.</div>
+      <div style="margin-top:10px"><button class="btn" id="reset" type="button">Nullstill punkter</button></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Stitype</legend>
+      <div class="seg">
+        <label><input type="radio" name="mode" value="flyt" checked>Flyt</label>
+        <label><input type="radio" name="mode" value="teknisk">Teknisk</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Inkluder</legend>
+      <div class="checks">
+        <label><input type="checkbox" id="grus" checked>Grus og skogsvei</label>
+        <label><input type="checkbox" id="asfalt">Asfalt</label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Unngå</legend>
+      <div class="checks">
+        <label><input type="checkbox" id="lyskryss" checked>Lyskryss</label>
+        <label><input type="checkbox" id="kryss" checked>Trafikkerte kryss</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label for="maxst" style="white-space:nowrap">Maks stigning</label>
+        <input type="range" id="maxst" min="5" max="40" step="1" value="40">
+        <span class="val" id="maxstV">av</span>
+      </div>
+      <div class="hint">Stigning (90-persentil, %) per strekning. Høydene er grove i denne versjonen.</div>
+    </fieldset>
+
+    <section aria-live="polite">
+      <div class="lbl">Rute</div>
+      <div class="msgs" id="msgs"></div>
+      <div class="tiles" id="tiles" style="margin-top:8px"></div>
+      <div id="bar"></div>
+      <div class="lbl" style="margin-top:14px">Relativ høyde fra start (m)</div>
+      <canvas id="prof" aria-label="Høydeprofil"></canvas>
+    </section>
+
+    <fieldset>
+      <legend>Kartvisning</legend>
+      <select id="view" aria-label="Hva nettverket viser">
+        <option value="kat">Veitype</option>
+        <option value="flow">Flytscore (høy = jevn og rolig)</option>
+        <option value="tech">Teknisk score (høy = teknisk)</option>
+        <option value="sik">Datasikkerhet</option>
+      </select>
+      <div class="lbl" style="margin-top:10px">Bakgrunnskart</div>
+      <select id="basemap" aria-label="Bakgrunnskart">
+        <option value="topograatone">Kartverket Topo (gråtone)</option>
+        <option value="topo">Kartverket Topo</option>
+        <option value="none">Ingen</option>
+      </select>
+      <div class="checks" style="margin-top:8px"><label><input type="checkbox" id="dim">Dimm usikre strekninger</label></div>
+      <div class="legend" id="legend" style="margin-top:8px"></div>
+    </fieldset>
+
+    <div class="foot" id="foot">
+      Flyt- og teknisk score er en grov heuristikk fra OpenStreetMap og høydedata, ikke validert mot ekte turer. Strekninger uten underlag eller mtb:scale i OSM er merket usikre. Bakgrunnskart: © Kartverket (åpne data). Veinett og stier: © OpenStreetMap-bidragsytere (ODbL).
+    </div>
+  </aside>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ===== MOTOR: graf, kostnader og ruteberegning (ingen DOM) =====
+function buildEngine(G) {
+  const KAT = ["sti", "skogsvei", "turvei", "sykkelsti", "offentlig_vei", "fortau", "annet"];
+  const katId = Object.fromEntries(KAT.map((k, i) => [k, i]));
+  const LAT0 = 58.177, LON0 = 7.968;
+  const KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KY = 111200;
+  const TRANSPORT_CAP = 2000;   // m per ende
+  const K_CAND = 10;            // kandidatnoder per via-sone
+
+  const idx = new Map();
+  G.nodes.forEach((n, i) => idx.set(n.id, i));
+  const N = G.nodes.length;
+  const nx = new Float64Array(N), ny = new Float64Array(N);
+  const sig = new Uint8Array(N), trk = new Uint8Array(N);
+  G.nodes.forEach((n, i) => { nx[i] = (n.lon - LON0) * KX; ny[i] = -(n.lat - LAT0) * KY; sig[i] = n.sig; trk[i] = n.trk; });
+
+  const edges = G.edges.filter(e => idx.has(e.u) && idx.has(e.v));
+  const E = edges.length;
+  const eu = new Int32Array(E), ev = new Int32Array(E), len = new Float64Array(E);
+  const kat = new Uint8Array(E), asf = new Uint8Array(E), lav = new Uint8Array(E);
+  const flow = new Float32Array(E), tech = new Float32Array(E), p90 = new Float32Array(E);
+  const asc = new Float32Array(E), desc = new Float32Array(E);
+  const geom = new Array(E), bbox = new Float32Array(E * 4);
+  const adj = Array.from({ length: N }, () => []);
+  edges.forEach((e, i) => {
+    eu[i] = idx.get(e.u); ev[i] = idx.get(e.v); len[i] = e.len;
+    kat[i] = katId[e.kat] ?? 6; asf[i] = e.asf ? 1 : 0; lav[i] = e.sik === "lav" ? 1 : 0;
+    flow[i] = e.flow; tech[i] = e.tech; p90[i] = e.p90; asc[i] = e.asc; desc[i] = e.desc;
+    const g = new Float32Array(e.g.length * 2);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    e.g.forEach((p, k) => {
+      const x = (p[0] - LON0) * KX, y = -(p[1] - LAT0) * KY;
+      g[2 * k] = x; g[2 * k + 1] = y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    });
+    geom[i] = g; bbox[4 * i] = x0; bbox[4 * i + 1] = x1; bbox[4 * i + 2] = y0; bbox[4 * i + 3] = y1;
+    adj[eu[i]].push(i);
+    if (ev[i] !== eu[i]) adj[ev[i]].push(i);
+  });
+
+  // Sammenhengende deler: bruk bare den største
+  const comp = new Int32Array(N).fill(-1);
+  let best = -1, bestSize = 0, nc = 0;
+  for (let s = 0; s < N; s++) {
+    if (comp[s] >= 0) continue;
+    let size = 0; const st = [s]; comp[s] = nc;
+    while (st.length) {
+      const n = st.pop(); size++;
+      for (const e of adj[n]) { const m = eu[e] === n ? ev[e] : eu[e]; if (comp[m] < 0) { comp[m] = nc; st.push(m); } }
+    }
+    if (size > bestSize) { bestSize = size; best = nc; }
+    nc++;
+  }
+  const inMain = new Uint8Array(N);
+  for (let i = 0; i < N; i++) inMain[i] = comp[i] === best ? 1 : 0;
+
+  function nearestNode(x, y, maxDist = 600) {
+    let bi = -1, bd = maxDist * maxDist;
+    for (let i = 0; i < N; i++) {
+      if (!inMain[i]) continue;
+      const d = (nx[i] - x) ** 2 + (ny[i] - y) ** 2;
+      if (d < bd) { bd = d; bi = i; }
+    }
+    return bi;
+  }
+  const project = (lon, lat) => [(lon - LON0) * KX, -(lat - LAT0) * KY];
+
+  // ---- Kostnader ----
+  const KAT_PEN = [1, 1, 1, 1.4, 2.0, 3.0, 1.5];
+  function buildCosts(P) {
+    const main = new Float64Array(E), trans = new Float64Array(E);
+    for (let e = 0; e < E; e++) {
+      const s = P.mode === "flyt" ? flow[e] : tech[e];
+      let m = (1 + 2.5 * (1 - s)) * KAT_PEN[kat[e]];
+      if (asf[e] && !P.asfalt) m *= 6;
+      if (!asf[e] && (kat[e] === 1 || kat[e] === 2) && !P.grus) m *= 4;
+      if (p90[e] > P.maxStigning) m *= 8;
+      const nonRoad = kat[e] !== 4;
+      let c = len[e] * m, t = len[e] * (kat[e] === 5 ? 1.5 : 1);
+      if (P.lyskryss) { const k = sig[eu[e]] + sig[ev[e]]; c += 150 * k; t += 75 * k; }
+      if (P.kryss && nonRoad) { const k = trk[eu[e]] + trk[ev[e]]; c += 200 * k; t += 100 * k; }
+      main[e] = c; trans[e] = t;
+    }
+    return { main, trans };
+  }
+
+  // ---- Dijkstra over tre faser: 0 transport inn, 1 tur, 2 transport ut ----
+  class Heap {
+    constructor() { this.k = []; this.v = []; }
+    get size() { return this.k.length; }
+    push(key, val) {
+      const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
+      while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+      k[i] = key; v[i] = val;
+    }
+    pop() {
+      const k = this.k, v = this.v; const topK = k[0], topV = v[0];
+      const lastK = k.pop(), lastV = v.pop(); const n = k.length;
+      if (n > 0) {
+        let i = 0;
+        for (;;) {
+          let c = 2 * i + 1; if (c >= n) break;
+          if (c + 1 < n && k[c + 1] < k[c]) c++;
+          if (k[c] >= lastK) break;
+          k[i] = k[c]; v[i] = v[c]; i = c;
+        }
+        k[i] = lastK; v[i] = lastV;
+      }
+      this.lastK = topK; return topV;
+    }
+  }
+
+  function dijkstra(sources, costs, allowed, ok0, ok2) {
+    const S = 3 * N;
+    const dist = new Float64Array(S).fill(Infinity);
+    const prevS = new Int32Array(S).fill(-1), prevE = new Int32Array(S).fill(-1);
+    const h = new Heap();
+    for (const [st, d] of sources) { dist[st] = d; h.push(d, st); }
+    const relax = (from, to, c, e, d) => {
+      const nd = d + c;
+      if (nd < dist[to]) { dist[to] = nd; prevS[to] = from; prevE[to] = e; h.push(nd, to); }
+    };
+    while (h.size) {
+      const st = h.pop(), d = h.lastK;
+      if (d > dist[st]) continue;
+      const ph = (st / N) | 0, n = st - ph * N;
+      if (ph === 0 && (allowed & 2)) relax(st, N + n, 0, -1, d);
+      if (ph === 1 && (allowed & 4) && ok2[n]) relax(st, 2 * N + n, 0, -1, d);
+      const cost = costs[ph];
+      for (const e of adj[n]) {
+        const m = eu[e] === n ? ev[e] : eu[e];
+        if (ph === 0 && !ok0[m]) continue;
+        if (ph === 2 && !ok2[m]) continue;
+        relax(st, ph * N + m, cost[e], e, d);
+      }
+    }
+    return { dist, prevS, prevE };
+  }
+
+  function bestAt(r, node, phaseMask) {
+    let bd = Infinity, bs = -1;
+    for (let p = 0; p < 3; p++) {
+      if (!(phaseMask & (1 << p))) continue;
+      const d = r.dist[p * N + node];
+      if (d < bd) { bd = d; bs = p * N + node; }
+    }
+    return [bd, bs];
+  }
+
+  function backtrack(r, state) {
+    const steps = [];
+    let s = state;
+    while (r.prevS[s] >= 0) {
+      const p = r.prevS[s], e = r.prevE[s];
+      if (e >= 0) {
+        const ph = (p / N) | 0, from = p - ph * N, to = s - ((s / N) | 0) * N;
+        steps.push({ e, from, to, ph });
+      }
+      s = p;
+    }
+    return steps.reverse();
+  }
+
+  function candidates(via, costMain) {
+    const R2 = via.r * via.r;
+    const list = [];
+    for (let i = 0; i < N; i++) {
+      if (!inMain[i]) continue;
+      const d2 = (nx[i] - via.x) ** 2 + (ny[i] - via.y) ** 2;
+      if (d2 > R2) continue;
+      let q = Infinity;
+      for (const e of adj[i]) { const v = costMain[e] / Math.max(len[e], 1); if (v < q) q = v; }
+      list.push({ i, q, d2 });
+    }
+    if (!list.length) {
+      const n = nearestNode(via.x, via.y, 400);
+      return n >= 0 ? [n] : [];
+    }
+    list.sort((a, b) => a.q - b.q);
+    const out = list.slice(0, K_CAND - 1).map(o => o.i);
+    const nearest = list.reduce((a, b) => (a.d2 <= b.d2 ? a : b)).i;
+    if (!out.includes(nearest)) out.push(nearest);
+    return out;
+  }
+
+  function route(P, pts) {
+    if (pts.start == null || pts.stop == null) return { error: "mangler_punkt" };
+    const { main, trans } = buildCosts(P);
+    const lenCosts = [len, len, len];
+    const dS = dijkstra([[N + pts.start, 0]], lenCosts, 2, null, null).dist;
+    const dT = dijkstra([[N + pts.stop, 0]], lenCosts, 2, null, null).dist;
+    const ok0 = new Uint8Array(N), ok2 = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { ok0[i] = dS[N + i] <= TRANSPORT_CAP ? 1 : 0; ok2[i] = dT[N + i] <= TRANSPORT_CAP ? 1 : 0; }
+    const costs = [trans, main, trans];
+
+    const viaCands = pts.vias.map(v => candidates(v, main));
+    if (viaCands.some(c => c.length === 0)) return { error: "via_utenfor" };
+    const layers = [[pts.start], ...viaCands, [pts.stop]];
+    const L = layers.length;
+
+    let prevCost = [0];
+    const back = [];
+    for (let j = 1; j < L; j++) {
+      const first = j === 1, last = j === L - 1;
+      const allowed = (first ? 3 : 2) | (last ? 4 : 0) | (first && last ? 7 : 0);
+      const tMask = last ? allowed : 2;
+      const cur = new Array(layers[j].length).fill(Infinity);
+      const bk = new Array(layers[j].length).fill(-1);
+      for (let a = 0; a < layers[j - 1].length; a++) {
+        if (!isFinite(prevCost[a])) continue;
+        const src = layers[j - 1][a];
+        const r = dijkstra([[(first ? 0 : 1) * N + src, 0]], costs, allowed, ok0, ok2);
+        for (let b = 0; b < layers[j].length; b++) {
+          const [d] = bestAt(r, layers[j][b], tMask);
+          const tot = prevCost[a] + d;
+          if (tot < cur[b]) { cur[b] = tot; bk[b] = a; }
+        }
+      }
+      back.push(bk); prevCost = cur;
+    }
+    if (!isFinite(prevCost[0])) return { error: "ingen_rute" };
+
+    const chain = new Array(L); chain[L - 1] = 0;
+    for (let j = L - 1; j >= 1; j--) chain[j - 1] = back[j - 1][chain[j]];
+    let steps = [];
+    for (let j = 1; j < L; j++) {
+      const first = j === 1, last = j === L - 1;
+      const allowed = (first ? 3 : 2) | (last ? 4 : 0) | (first && last ? 7 : 0);
+      const tMask = last ? allowed : 2;
+      const src = layers[j - 1][chain[j - 1]], dst = layers[j][chain[j]];
+      const r = dijkstra([[(first ? 0 : 1) * N + src, 0]], costs, allowed, ok0, ok2);
+      const [, st] = bestAt(r, dst, tMask);
+      steps = steps.concat(backtrack(r, st));
+    }
+    const viaNodes = chain.slice(1, L - 1).map((c, k) => layers[k + 1][c]);
+    return { steps, summary: summarize(steps, P), viaNodes, cost: prevCost[0] };
+  }
+
+  function summarize(steps, P) {
+    const o = {
+      km: [0, 0, 0], katKm: new Array(KAT.length).fill(0), asfKm: 0, lavKm: 0, up: 0, down: 0,
+      lyskryss: 0, kryss: 0, profil: [], warnings: []
+    };
+    let cum = 0, dist = 0;
+    o.profil.push([0, 0]);
+    steps.forEach((s, i) => {
+      const L = len[s.e];
+      o.km[s.ph] += L;
+      const fwd = eu[s.e] === s.from;
+      const up = fwd ? asc[s.e] : desc[s.e], dn = fwd ? desc[s.e] : asc[s.e];
+      o.up += up; o.down += dn; cum += up - dn; dist += L;
+      o.profil.push([dist, cum]);
+      if (s.ph === 1) {
+        o.katKm[kat[s.e]] += L;
+        if (asf[s.e]) o.asfKm += L;
+        if (lav[s.e]) o.lavKm += L;
+      }
+      if (i > 0) {
+        const n = s.from, prev = steps[i - 1].e;
+        if (sig[n]) o.lyskryss++;
+        if (trk[n] && (kat[prev] !== 4 || kat[s.e] !== 4)) o.kryss++;
+      }
+    });
+    const tur = o.km[1];
+    const grusKm = o.katKm[1] + o.katKm[2] - 0;
+    if (!P.asfalt && o.asfKm > 100) o.warnings.push({ t: "asfalt", km: o.asfKm });
+    if (!P.grus) {
+      let g = 0;
+      steps.forEach(s => { if (s.ph === 1 && !asf[s.e] && (kat[s.e] === 1 || kat[s.e] === 2)) g += len[s.e]; });
+      if (g > 100) o.warnings.push({ t: "grus", km: g });
+    }
+    o.tur = tur; o.grusKm = grusKm;
+    return o;
+  }
+
+  return {
+    N, E, KAT, nx, ny, sig, trk, inMain, eu, ev, len, kat, asf, lav, flow, tech, p90, geom, bbox, adj,
+    nearestNode, project, route, buildCosts, LON0, LAT0, KX, KY, TRANSPORT_CAP,
+    meta: G.meta, bestSize,
+  };
+}
+
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const KATN = { sti: "Sti", skogsvei: "Skogsvei", turvei: "Turvei", sykkelsti: "Sykkelsti", offentlig_vei: "Offentlig vei", fortau: "Fortau", annet: "Annet" };
+  const RANK = [5, 4, 2, 3, 0, 1, 1];
+  const LW = [2.2, 2.2, 1.8, 2, 1.4, 1.1, 1.1];
+  const BARORDER = ["sti", "skogsvei", "turvei", "sykkelsti", "offentlig_vei", "fortau", "annet"];
+  const RAMP = ["#6a3d9a", "#3b6fb6", "#1f9e89", "#6dcd59", "#d9e021"];
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const fmt = (m, d = 1) => (m / 1000).toFixed(d).replace(".", ",") + " km";
+  const ramp = t => RAMP[Math.round(Math.max(0, Math.min(0.999, t)) * (RAMP.length - 1))];
+
+  let eng = null, map = null, tileLayer = null, order = null;
+  let mg = null, mb = null, nmx = null, nmy = null;    // Mercator (z0) for kanter og noder
+  const pts = { start: null, stop: null, vias: [] };
+  let place = "via", result = null, routeTimer = null, redraw = false, hoverEdge = -1, hoverTok = 0;
+
+  // overlay-lerret oppå Leaflet
+  const cv = document.createElement("canvas");
+  cv.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:450";
+  const ctx = cv.getContext("2d");
+
+  // ---------- Koordinater ----------
+  const merc = (lon, lat) => {
+    const s = Math.sin(lat * Math.PI / 180);
+    return [(lon + 180) / 360 * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
+  };
+  const w2ll = (x, y) => [eng.LAT0 - y / eng.KY, eng.LON0 + x / eng.KX];       // [lat, lon]
+  const w2m = (x, y) => { const p = w2ll(x, y); return merc(p[1], p[0]); };
+  let V = null;                                                                 // visning: {z, k, tlx, tly, W, H}
+  function view() {
+    const z = map.getZoom(), c = map.project(map.getCenter(), z), sz = map.getSize();
+    V = { z, k: Math.pow(2, z), tlx: c.x - sz.x / 2, tly: c.y - sz.y / 2, W: sz.x, H: sz.y };
+  }
+  const px = (mx, my) => [mx * V.k - V.tlx, my * V.k - V.tly];
+  const mpp = () => 156543.03392 * Math.cos(map.getCenter().lat * Math.PI / 180) / V.k;
+
+  function prepare() {
+    mg = new Array(eng.E); mb = new Float64Array(eng.E * 4);
+    for (let e = 0; e < eng.E; e++) {
+      const g = eng.geom[e], a = new Float64Array(g.length);
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let i = 0; i < g.length; i += 2) {
+        const m = w2m(g[i], g[i + 1]); a[i] = m[0]; a[i + 1] = m[1];
+        if (m[0] < x0) x0 = m[0]; if (m[0] > x1) x1 = m[0]; if (m[1] < y0) y0 = m[1]; if (m[1] > y1) y1 = m[1];
+      }
+      mg[e] = a; mb[4 * e] = x0; mb[4 * e + 1] = x1; mb[4 * e + 2] = y0; mb[4 * e + 3] = y1;
+    }
+    nmx = new Float64Array(eng.N); nmy = new Float64Array(eng.N);
+    for (let i = 0; i < eng.N; i++) { const m = w2m(eng.nx[i], eng.ny[i]); nmx[i] = m[0]; nmy[i] = m[1]; }
+  }
+
+  // ---------- Tegning ----------
+  function schedule() { if (!redraw) { redraw = true; requestAnimationFrame(() => { redraw = false; draw(); }); } }
+  function edgeColor(e, mode, c) {
+    if (mode === "kat") return c.kat[eng.KAT[eng.kat[e]]] || c.kat.annet;
+    if (mode === "sik") return eng.lav[e] ? c.lav : c.ok;
+    return ramp(mode === "flow" ? eng.flow[e] : eng.tech[e]);
+  }
+  function pathEdge(g) {
+    ctx.moveTo(g[0] * V.k - V.tlx, g[1] * V.k - V.tly);
+    for (let i = 2; i < g.length; i += 2) ctx.lineTo(g[i] * V.k - V.tlx, g[i + 1] * V.k - V.tly);
+  }
+  function draw() {
+    if (!eng || !map) return;
+    view();
+    const dp = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(V.W * dp) || cv.height !== Math.round(V.H * dp)) {
+      cv.width = Math.round(V.W * dp); cv.height = Math.round(V.H * dp); cv.style.width = V.W + "px"; cv.style.height = V.H + "px";
+    }
+    ctx.setTransform(dp, 0, 0, dp, 0, 0); ctx.clearRect(0, 0, V.W, V.H);
+    const mode = $("view").value, dim = $("dim").checked;
+    const c = { lav: css("--lav"), ok: css("--ok"), kat: {} };
+    Object.keys(KATN).forEach(k => c.kat[k] = css("--c-" + k));
+    const x0 = V.tlx / V.k, x1 = (V.tlx + V.W) / V.k, y0 = V.tly / V.k, y1 = (V.tly + V.H) / V.k;
+    const zk = Math.max(0.7, Math.min(2.3, 0.7 + (V.z - 12) * 0.25));
+    const buckets = new Map();
+    for (let q = 0; q < order.length; q++) {
+      const e = order[q];
+      if (mb[4 * e + 1] < x0 || mb[4 * e] > x1 || mb[4 * e + 3] < y0 || mb[4 * e + 2] > y1) continue;
+      const kt = eng.kat[e];
+      let a = (kt === 4 || kt === 5) ? (mode === "kat" ? 0.8 : 0.45) : 0.95;
+      if (dim && eng.lav[e]) a *= 0.3;
+      const key = edgeColor(e, mode, c) + "|" + kt + "|" + a;
+      let arr = buckets.get(key); if (!arr) buckets.set(key, arr = []);
+      arr.push(e);
+    }
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    // lys kant under hvert lag for lesbarhet mot bakgrunnskartet
+    ctx.strokeStyle = "rgba(255,255,255,0.65)";
+    for (const [key, arr] of buckets) {
+      const kt = +key.split("|")[1], a = +key.split("|")[2];
+      if (kt === 4 || kt === 5 || a < 0.5) continue;
+      ctx.globalAlpha = 0.7; ctx.lineWidth = (LW[kt] + 1.6) * zk; ctx.beginPath();
+      for (const e of arr) pathEdge(mg[e]);
+      ctx.stroke();
+    }
+    for (const [key, arr] of buckets) {
+      const [col, kt, a] = key.split("|");
+      ctx.strokeStyle = col; ctx.globalAlpha = +a; ctx.lineWidth = LW[+kt] * zk; ctx.beginPath();
+      for (const e of arr) pathEdge(mg[e]);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if (V.z >= 15) {
+      for (let i = 0; i < eng.N; i++) {
+        if (!(eng.sig[i] || eng.trk[i]) || !eng.inMain[i]) continue;
+        if (nmx[i] < x0 || nmx[i] > x1 || nmy[i] < y0 || nmy[i] > y1) continue;
+        const [sx, sy] = px(nmx[i], nmy[i]);
+        ctx.fillStyle = eng.sig[i] ? "#d92d20" : "#555"; ctx.globalAlpha = eng.sig[i] ? 0.95 : 0.4;
+        ctx.beginPath(); ctx.arc(sx, sy, eng.sig[i] ? 4 : 2.2, 0, 6.3); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    drawRoute(); drawMarkers();
+    if (hoverEdge >= 0) {
+      ctx.strokeStyle = css("--ink"); ctx.lineWidth = 4; ctx.beginPath(); pathEdge(mg[hoverEdge]); ctx.stroke();
+    }
+  }
+  function routePath(steps) {
+    ctx.beginPath();
+    steps.forEach(st => {
+      const g = mg[st.e], fwd = eng.eu[st.e] === st.from, n = g.length / 2;
+      for (let k = 0; k < n; k++) {
+        const j = fwd ? k : n - 1 - k;
+        const sx = g[2 * j] * V.k - V.tlx, sy = g[2 * j + 1] * V.k - V.tly;
+        if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+    });
+  }
+  function drawRoute() {
+    if (!result || !result.steps) return;
+    const groups = [[], [], []];
+    result.steps.forEach(st => groups[st.ph].push(st));
+    if (groups[1].length) {
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; routePath(groups[1]); ctx.stroke();
+      ctx.strokeStyle = css("--accent"); ctx.lineWidth = 4.5; routePath(groups[1]); ctx.stroke();
+    }
+    [0, 2].forEach(p => {
+      if (!groups[p].length) return;
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 7; routePath(groups[p]); ctx.stroke();
+      ctx.setLineDash([7, 5]); ctx.strokeStyle = css("--transport"); ctx.lineWidth = 4; routePath(groups[p]); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+  }
+  function marker(x, y, label, fill, ringM) {
+    const [sx, sy] = px(...w2m(x, y));
+    if (ringM) {
+      const r = ringM / mpp();
+      ctx.setLineDash([5, 4]); ctx.strokeStyle = fill; ctx.fillStyle = fill; ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.13; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.3); ctx.fill();
+      ctx.globalAlpha = 0.85; ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+    }
+    ctx.fillStyle = fill; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, 11, 0, 6.3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px " + css("--font"); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, sx, sy + 0.5);
+  }
+  function drawMarkers() {
+    const buf = +$("buffer").value;
+    pts.vias.forEach((v, i) => marker(v.x, v.y, String(i + 1), "#1d4f91", buf));
+    if (pts.start) marker(pts.start.x, pts.start.y, "S", "#1d6a4c");
+    if (pts.stop) marker(pts.stop.x, pts.stop.y, "M", "#a3231a");
+  }
+
+  // ---------- Interaksjon ----------
+  function setStatus(t) { $("status").textContent = t; }
+  function setPlace(p) { place = p; document.querySelectorAll("[data-place]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.place === p))); }
+  document.querySelectorAll("[data-place]").forEach(b => b.onclick = () => setPlace(b.dataset.place));
+
+  function onClick(e) {
+    view();
+    const [wx, wy] = eng.project(e.latlng.lng, e.latlng.lat);
+    if (place === "via") {
+      for (let i = 0; i < pts.vias.length; i++) {
+        const [sx, sy] = px(...w2m(pts.vias[i].x, pts.vias[i].y));
+        if (Math.hypot(sx - e.containerPoint.x, sy - e.containerPoint.y) < 16) { pts.vias.splice(i, 1); renderVias(); computeSoon(); return; }
+      }
+    }
+    const n = eng.nearestNode(wx, wy, 600);
+    if (n < 0) { setStatus("Ingen sti eller vei innen 600 m fra klikket."); return; }
+    if (place === "start") { pts.start = { x: eng.nx[n], y: eng.ny[n], node: n }; setPlace("via"); }
+    else if (place === "stop") { pts.stop = { x: eng.nx[n], y: eng.ny[n], node: n }; setPlace("via"); }
+    else pts.vias.push({ x: wx, y: wy });
+    renderVias(); computeSoon();
+  }
+  function onMove(ev) {
+    if (!eng || ev.originalEvent && ev.originalEvent.buttons) return;
+    const now = performance.now(); if (now - hoverTok < 40) return; hoverTok = now;
+    view();
+    const [wx, wy] = eng.project(ev.latlng.lng, ev.latlng.lat), tol = 9 * mpp();
+    let bi = -1, bd = tol * tol;
+    for (let e = 0; e < eng.E; e++) {
+      const b = eng.bbox;
+      if (wx < b[4 * e] - tol || wx > b[4 * e + 1] + tol || wy < b[4 * e + 2] - tol || wy > b[4 * e + 3] + tol) continue;
+      const g = eng.geom[e];
+      for (let i = 0; i + 3 < g.length; i += 2) {
+        const ax = g[i], ay = g[i + 1], bx = g[i + 2], by = g[i + 3], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        let t = l2 ? ((wx - ax) * dx + (wy - ay) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+        const d = (wx - ax - t * dx) ** 2 + (wy - ay - t * dy) ** 2;
+        if (d < bd) { bd = d; bi = e; }
+      }
+    }
+    const box = $("hover");
+    if (bi !== hoverEdge) { hoverEdge = bi; schedule(); }
+    if (bi < 0) { box.hidden = true; return; }
+    box.hidden = false;
+    box.textContent = `${KATN[eng.KAT[eng.kat[bi]]]}${eng.asf[bi] ? ", asfalt" : ""} · ${Math.round(eng.len[bi])} m · flyt ${eng.flow[bi].toFixed(2)} · teknisk ${eng.tech[bi].toFixed(2)} · stigning ${eng.p90[bi].toFixed(0)} % · ${eng.lav[bi] ? "usikre data" : "tagget"}`;
+  }
+  function renderVias() {
+    const box = $("viaList"); box.textContent = "";
+    pts.vias.forEach((v, i) => {
+      const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = "Via " + (i + 1);
+      const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Fjern via " + (i + 1));
+      x.onclick = () => { pts.vias.splice(i, 1); renderVias(); computeSoon(); };
+      chip.appendChild(x); box.appendChild(chip);
+    });
+  }
+  $("reset").onclick = () => { pts.start = null; pts.stop = null; pts.vias = []; result = null; renderVias(); showResult(); setStatus("Sett start og stopp i kartet."); schedule(); };
+
+  // ---------- Beregning og resultat ----------
+  function params() {
+    const ms = +$("maxst").value;
+    return {
+      mode: document.querySelector("input[name=mode]:checked").value,
+      grus: $("grus").checked, asfalt: $("asfalt").checked,
+      lyskryss: $("lyskryss").checked, kryss: $("kryss").checked,
+      maxStigning: ms >= 40 ? 1e9 : ms,
+    };
+  }
+  function computeSoon() { clearTimeout(routeTimer); setStatus("Beregner…"); routeTimer = setTimeout(compute, 60); }
+  function compute() {
+    if (!eng) return;
+    if (!pts.start || !pts.stop) { result = null; showResult(); setStatus("Sett start og stopp i kartet."); schedule(); return; }
+    const buf = +$("buffer").value, t = performance.now();
+    result = eng.route(params(), { start: pts.start.node, stop: pts.stop.node, vias: pts.vias.map(v => ({ x: v.x, y: v.y, r: buf })) });
+    showResult(); schedule();
+    setStatus(result.error ? "Ingen rute" : `Rute beregnet på ${Math.round(performance.now() - t)} ms`);
+  }
+  function showResult() {
+    const msgs = $("msgs"), tiles = $("tiles"), bar = $("bar");
+    msgs.textContent = ""; tiles.textContent = ""; bar.textContent = "";
+    const add = (t, cls) => { const d = document.createElement("div"); d.className = "msg " + (cls || ""); d.textContent = t; msgs.appendChild(d); };
+    if (!result) { add("Sett start og stopp i kartet for å få et ruteforslag.", "info"); drawProfile(null); return; }
+    if (result.error) {
+      const m = {
+        mangler_punkt: "Sett både start og stopp.",
+        via_utenfor: "En via-sone ligger utenfor veinettet. Flytt den nærmere en sti eller vei, eller øk bufferen.",
+        ingen_rute: "Fant ingen rute mellom punktene med disse valgene. Prøv å slå på grus eller asfalt, eller flytt et punkt.",
+      };
+      add(m[result.error] || "Fant ingen rute.", "bad"); drawProfile(null); return;
+    }
+    const s = result.summary;
+    const tile = (v, l) => { const d = document.createElement("div"); d.className = "tile"; const b = document.createElement("b"); b.textContent = v; const sp = document.createElement("span"); sp.textContent = l; d.append(b, sp); tiles.appendChild(d); };
+    tile(fmt(s.km[0] + s.km[1] + s.km[2]), "totalt");
+    tile(fmt(s.km[1]), "selve turen");
+    tile(fmt(s.km[0] + s.km[2]), `transport (inn ${fmt(s.km[0])}, ut ${fmt(s.km[2])})`);
+    tile(`+${Math.round(s.up)} / −${Math.round(s.down)} m`, "stigning / fall");
+    if (s.km[0] + s.km[2] > 0) add("Transport inn og ut (maks 2 km per ende) kan gå på asfalt og regnes ikke som selve turen. Den er stiplet i kartet.", "info");
+    s.warnings.forEach(w => {
+      if (w.t === "asfalt") add(`${fmt(w.km)} av turen går på asfalt selv om asfalt er avslått. Appen fant ingen bedre vei mellom punktene.`);
+      if (w.t === "grus") add(`${fmt(w.km)} av turen går på grus eller skogsvei selv om det er avslått. Ingen alternativ vei funnet.`);
+    });
+    if (s.km[1] > 0 && s.lavKm / s.km[1] > 0.3) add(`${Math.round(100 * s.lavKm / s.km[1])} % av turen går på strekninger med usikre data (mangler underlag eller mtb:scale i OSM). Scoren er mer usikker her.`);
+    if (s.lyskryss + s.kryss > 0) add(`Ruten passerer ${s.lyskryss} lyskryss og ${s.kryss} trafikkerte kryss.`, "info");
+    else if (params().lyskryss || params().kryss) add("Ruten unngår lyskryss og trafikkerte kryss.", "info");
+    if (s.km[1] > 0) {
+      const wrap = document.createElement("div"), b = document.createElement("div"), lg = document.createElement("div");
+      b.className = "bar"; lg.className = "legend";
+      BARORDER.forEach(k => {
+        const i = eng.KAT.indexOf(k), km = s.katKm[i]; if (km < 1) return;
+        const seg = document.createElement("span"); seg.style.width = (100 * km / s.km[1]) + "%"; seg.style.background = css("--c-" + k); b.appendChild(seg);
+        const li = document.createElement("span"), sw = document.createElement("i"); sw.style.background = css("--c-" + k);
+        li.append(sw, `${KATN[k]} ${fmt(km)}`); lg.appendChild(li);
+      });
+      wrap.append(b, lg); bar.appendChild(wrap);
+    }
+    drawProfile(s.profil);
+  }
+  function drawProfile(p) {
+    const c = $("prof"), r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+    c.width = Math.max(1, Math.round(r.width * d)); c.height = Math.max(1, Math.round(r.height * d));
+    const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0);
+    const W = r.width, H = r.height; g.clearRect(0, 0, W, H);
+    if (!p || p.length < 2) return;
+    const maxX = p[p.length - 1][0]; let lo = Infinity, hi = -Infinity;
+    p.forEach(q => { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); });
+    lo = Math.min(lo, 0); hi = Math.max(hi, 0); if (hi - lo < 10) { hi += 5; lo -= 5; }
+    const L = 34, B = 14, T = 4, R = 4;
+    const X = x => L + (x / maxX) * (W - L - R), Y = y => T + (1 - (y - lo) / (hi - lo)) * (H - T - B);
+    g.strokeStyle = css("--line"); g.fillStyle = css("--muted"); g.font = "10px " + css("--font"); g.lineWidth = 1;
+    [lo, hi].forEach(v => { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); g.textAlign = "right"; g.textBaseline = "middle"; g.fillText(Math.round(v) + "", L - 4, Y(v)); });
+    g.textAlign = "center"; g.textBaseline = "top"; g.fillText(fmt(maxX), W - 22, H - B + 2); g.fillText("0", L, H - B + 2);
+    g.beginPath(); g.moveTo(X(0), Y(lo)); p.forEach(q => g.lineTo(X(q[0]), Y(q[1]))); g.lineTo(X(maxX), Y(lo)); g.closePath();
+    g.fillStyle = css("--accent-soft"); g.fill();
+    g.beginPath(); p.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1])));
+    g.strokeStyle = css("--accent"); g.lineWidth = 2; g.stroke();
+  }
+
+  // ---------- Kontroller ----------
+  function legend() {
+    const m = $("view").value, box = $("legend"); box.textContent = "";
+    const item = (col, t) => { const s = document.createElement("span"), i = document.createElement("i"); i.style.background = col; s.append(i, t); box.appendChild(s); };
+    if (m === "kat") BARORDER.slice(0, 6).forEach(k => item(css("--c-" + k), KATN[k]));
+    else if (m === "sik") { item(css("--ok"), "Tagget"); item(css("--lav"), "Usikre data"); }
+    else { item(RAMP[0], "lav"); item(RAMP[2], "middels"); item(RAMP[4], "høy"); }
+  }
+  function setBasemap() {
+    if (tileLayer) { map.removeLayer(tileLayer); tileLayer = null; }
+    const v = $("basemap").value; if (v === "none") return;
+    tileLayer = L.tileLayer(`https://cache.kartverket.no/v1/wmts/1.0.0/${v}/default/webmercator/{z}/{y}/{x}.png`, {
+      maxZoom: 18, attribution: '© <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a> · veinett © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+    }).addTo(map);
+  }
+  $("view").onchange = () => { legend(); schedule(); };
+  $("basemap").onchange = setBasemap;
+  $("dim").onchange = schedule;
+  $("buffer").oninput = () => { $("bufferV").textContent = $("buffer").value + " m"; schedule(); computeSoon(); };
+  $("maxst").oninput = () => { const v = +$("maxst").value; $("maxstV").textContent = v >= 40 ? "av" : v + " %"; computeSoon(); };
+  ["grus", "asfalt", "lyskryss", "kryss"].forEach(id => $(id).onchange = computeSoon);
+  document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = computeSoon);
+  window.addEventListener("resize", () => { if (map) map.invalidateSize(); if (result) showResult(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener && matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { legend(); schedule(); showResult(); });
+
+  // ---------- Start ----------
+  if (typeof L === "undefined") { $("loading").textContent = "Kunne ikke laste kartbiblioteket (Leaflet). Sjekk nettforbindelsen og last siden på nytt."; return; }
+  fetch("sykkelgraf.json").then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(G => {
+    eng = buildEngine(G);
+    prepare();
+    order = Array.from({ length: eng.E }, (_, i) => i).sort((a, b) => RANK[eng.kat[a]] - RANK[eng.kat[b]]);
+    $("foot").append(` Data: ${G.meta.kilder.join(", ")}. Generert ${G.meta.generert.slice(0, 10)} (${G.meta.versjon}).`);
+
+    map = L.map("map", { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false, minZoom: 9, maxZoom: 18, zoomControl: true });
+    map.getContainer().appendChild(cv);
+    L.control.scale({ imperial: false }).addTo(map);
+    setBasemap();
+    let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
+    for (let i = 0; i < eng.N; i++) { if (!eng.inMain[i]) continue; const [la, lo] = w2ll(eng.nx[i], eng.ny[i]); la0 = Math.min(la0, la); la1 = Math.max(la1, la); lo0 = Math.min(lo0, lo); lo1 = Math.max(lo1, lo); }
+    const bounds = [[la0, lo0], [la1, lo1]];
+    map.fitBounds(bounds);
+    map.setMaxBounds([[la0 - 0.15, lo0 - 0.25], [la1 + 0.15, lo1 + 0.25]]);
+    $("zfit").onclick = () => map.fitBounds(bounds);
+    map.on("move zoom resize", schedule);
+    map.on("click", onClick);
+    map.on("mousemove", onMove);
+    map.on("mouseout", () => { hoverEdge = -1; $("hover").hidden = true; schedule(); });
+    $("loading").hidden = true; map.invalidateSize(); legend();
+
+    const ex = (lat, lon, snap) => { const [x, y] = eng.project(lon, lat); const n = eng.nearestNode(x, y, 600); return snap ? { x: eng.nx[n], y: eng.ny[n], node: n } : { x, y }; };
+    pts.start = ex(58.1467, 7.9970, true); pts.stop = ex(58.17502, 7.98643, true); pts.vias = [ex(58.19121, 7.98551, false)];
+    renderVias(); compute(); schedule();
+  }).catch(err => {
+    $("loading").textContent = "Kunne ikke laste sykkelgraf.json (" + err.message + "). Åpne siden via en nettadresse (ikke direkte fra filen), og last på nytt.";
+  });
+})();
+</script>
+</body>
+</html>
