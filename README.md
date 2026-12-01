@@ -18,3 +18,8 @@ Lokal kjøring: `python -m http.server 8000` og åpne http://localhost:8000 (fet
 - GPX-eksport av ruten (uten høydedata)
 - «Beregn lysforhold»: solhøyde for dato og tid, med skyfritt/delvis skyet/overskyet (enkel tommelfingerregel)
 - Fargefokus: farge kun på ruten, ruten og tilstøtende strekninger, eller alle
+
+## Lisens og kilder
+- `sykkelgraf.json` er en avledet database basert på OpenStreetMap-data og er tilgjengelig under [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/). Kilde: © OpenStreetMap-bidragsytere, se https://www.openstreetmap.org/copyright. Scorene (flyt og teknisk) er egne beregninger og er en grov heuristikk.
+- Høydedata: Kartverket DTM 10. Bakgrunnskart: © Kartverket (åpne data).
+- Koden i `index.html` har foreløpig ingen egen lisens (prototype for IS-930 ved UiA).
