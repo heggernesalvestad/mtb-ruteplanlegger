@@ -74,6 +74,15 @@ select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--
 .msg.info { border-color: var(--transport); background: transparent; border: 1px solid var(--line); border-left: 3px solid var(--transport); }
 #prof { width: 100%; height: 84px; display: block; }
 .foot { color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.btnrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled:hover { background: transparent; }
+.lys { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.lys .f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lys label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.lys input, .lys select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; width: 100%; }
+.lys canvas { width: 100%; height: 44px; display: block; border-radius: 6px; }
+.msg.ok { border-color: var(--accent); background: var(--accent-soft); }
 .hover { position: absolute; left: 10px; bottom: 28px; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; pointer-events: none; max-width: 70%; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
 .status { position: absolute; left: 56px; top: 10px; z-index: 1000; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
 .fit { position: absolute; right: 10px; top: 10px; z-index: 1000; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 15px; cursor: pointer; }
@@ -155,17 +164,39 @@ select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--
       <div class="msgs" id="msgs"></div>
       <div class="tiles" id="tiles" style="margin-top:8px"></div>
       <div id="bar"></div>
+      <div class="btnrow">
+        <button class="btn" id="gpx" type="button" disabled>Eksporter GPX</button>
+        <button class="btn" id="lysbtn" type="button" aria-expanded="false" disabled>Beregn lysforhold</button>
+      </div>
+      <div class="lys" id="lys" hidden>
+        <div class="f">
+          <label>Dato<input type="date" id="ldate"></label>
+          <label>Starttid<input type="time" id="ltime" value="17:00"></label>
+          <label>Vær<select id="lwx"><option value="klar">Skyfritt</option><option value="delvis">Delvis skyet</option><option value="overskyet">Overskyet</option></select></label>
+          <label>Snittfart (km/t)<input type="number" id="lspeed" min="5" max="30" step="1" value="12"></label>
+        </div>
+        <button class="btn" id="lyscalc" type="button">Beregn</button>
+        <div class="msgs" id="lysout"></div>
+        <canvas id="lysbar" aria-label="Lys og mørke under turen" hidden></canvas>
+      </div>
       <div class="lbl" style="margin-top:14px">Relativ høyde fra start (m)</div>
       <canvas id="prof" aria-label="Høydeprofil"></canvas>
     </section>
 
     <fieldset>
       <legend>Kartvisning</legend>
+      <div class="lbl">Farger på nettverket</div>
       <select id="view" aria-label="Hva nettverket viser">
         <option value="kat">Veitype</option>
         <option value="flow">Flytscore (høy = jevn og rolig)</option>
         <option value="tech">Teknisk score (høy = teknisk)</option>
         <option value="sik">Datasikkerhet</option>
+      </select>
+      <div class="lbl" style="margin-top:10px">Når en rute er vist</div>
+      <select id="focus" aria-label="Fargebruk når rute er vist">
+        <option value="adj" selected>Farge kun på ruten og tilstøtende strekninger</option>
+        <option value="none">Farge kun på ruten</option>
+        <option value="all">Farge på alle strekninger</option>
       </select>
       <div class="lbl" style="margin-top:10px">Bakgrunnskart</div>
       <select id="basemap" aria-label="Bakgrunnskart">
@@ -173,7 +204,7 @@ select { width: 100%; padding: 8px; border-radius: 8px; border: 1px solid var(--
         <option value="topo">Kartverket Topo</option>
         <option value="none">Ingen</option>
       </select>
-      <div class="checks" style="margin-top:8px"><label><input type="checkbox" id="dim">Dimm usikre strekninger</label></div>
+      <div class="checks" style="margin-top:8px"><label><input type="checkbox" id="dim">Dimm usikre strekninger</label><label><input type="checkbox" id="hideroad">Skjul offentlig vei og fortau (unntatt rute)</label></div>
       <div class="legend" id="legend" style="margin-top:8px"></div>
     </fieldset>
 
@@ -485,6 +516,7 @@ function buildEngine(G) {
   let eng = null, map = null, tileLayer = null, order = null;
   let mg = null, mb = null, nmx = null, nmy = null;    // Mercator (z0) for kanter og noder
   const pts = { start: null, stop: null, vias: [] };
+  let routeSet = new Set(), adjSet = new Set(), backSet = new Set(), uturns = [];
   let place = "via", result = null, routeTimer = null, redraw = false, hoverEdge = -1, hoverTok = 0;
 
   // overlay-lerret oppå Leaflet
@@ -546,11 +578,14 @@ function buildEngine(G) {
     Object.keys(KATN).forEach(k => c.kat[k] = css("--c-" + k));
     const x0 = V.tlx / V.k, x1 = (V.tlx + V.W) / V.k, y0 = V.tly / V.k, y1 = (V.tly + V.H) / V.k;
     const zk = Math.max(0.7, Math.min(2.3, 0.7 + (V.z - 12) * 0.25));
-    const buckets = new Map();
+    const buckets = new Map(), neutral = [];
+    const focus = result && result.steps ? $("focus").value : "all", hideRoad = $("hideroad").checked;
     for (let q = 0; q < order.length; q++) {
       const e = order[q];
       if (mb[4 * e + 1] < x0 || mb[4 * e] > x1 || mb[4 * e + 3] < y0 || mb[4 * e + 2] > y1) continue;
-      const kt = eng.kat[e];
+      const kt = eng.kat[e], onRoute = routeSet.has(e);
+      if (hideRoad && (kt === 4 || kt === 5) && !onRoute) continue;
+      if (focus !== "all" && !onRoute && !(focus === "adj" && adjSet.has(e))) { neutral.push(e); continue; }
       let a = (kt === 4 || kt === 5) ? (mode === "kat" ? 0.8 : 0.45) : 0.95;
       if (dim && eng.lav[e]) a *= 0.3;
       const key = edgeColor(e, mode, c) + "|" + kt + "|" + a;
@@ -558,6 +593,11 @@ function buildEngine(G) {
       arr.push(e);
     }
     ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (neutral.length) {
+      ctx.strokeStyle = css("--muted"); ctx.globalAlpha = 0.38; ctx.lineWidth = 1.2 * zk; ctx.beginPath();
+      for (const e of neutral) pathEdge(mg[e]);
+      ctx.stroke(); ctx.globalAlpha = 1;
+    }
     // lys kant under hvert lag for lesbarhet mot bakgrunnskartet
     ctx.strokeStyle = "rgba(255,255,255,0.65)";
     for (const [key, arr] of buckets) {
@@ -608,6 +648,20 @@ function buildEngine(G) {
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 8; routePath(groups[1]); ctx.stroke();
       ctx.strokeStyle = css("--accent"); ctx.lineWidth = 4.5; routePath(groups[1]); ctx.stroke();
     }
+    if (backSet.size) {   // oransje striper over ruten der samme vei sykles to ganger
+      ctx.setLineDash([9, 9]); ctx.strokeStyle = "#ea580c"; ctx.lineWidth = 4.5; ctx.lineCap = "butt"; ctx.beginPath();
+      backSet.forEach(e => pathEdge(mg[e]));
+      ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = "round";
+    }
+    uturns.forEach(n => {
+      const [sx, sy] = px(nmx[n], nmy[n]);
+      ctx.fillStyle = "#ea580c"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, 6.3); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(sx - 4, sy + 4); ctx.lineTo(sx - 4, sy - 1); ctx.arc(sx, sy - 1, 4, Math.PI, 0, false); ctx.lineTo(sx + 4, sy + 3);
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx + 1.5, sy + 1); ctx.lineTo(sx + 4, sy + 4.5); ctx.lineTo(sx + 6.5, sy + 1); ctx.stroke();
+    });
     [0, 2].forEach(p => {
       if (!groups[p].length) return;
       ctx.strokeStyle = "#fff"; ctx.lineWidth = 7; routePath(groups[p]); ctx.stroke();
@@ -688,7 +742,7 @@ function buildEngine(G) {
       chip.appendChild(x); box.appendChild(chip);
     });
   }
-  $("reset").onclick = () => { pts.start = null; pts.stop = null; pts.vias = []; result = null; renderVias(); showResult(); setStatus("Sett start og stopp i kartet."); schedule(); };
+  $("reset").onclick = () => { pts.start = null; pts.stop = null; pts.vias = []; result = null; analyse(); renderVias(); showResult(); setStatus("Sett start og stopp i kartet."); schedule(); };
 
   // ---------- Beregning og resultat ----------
   function params() {
@@ -700,18 +754,33 @@ function buildEngine(G) {
       maxStigning: ms >= 40 ? 1e9 : ms,
     };
   }
+  function analyse() {
+    routeSet = new Set(); adjSet = new Set(); backSet = new Set(); uturns = [];
+    if (!result || !result.steps) return;
+    const cnt = new Map(), nodes = new Set();
+    result.steps.forEach((st, i) => {
+      routeSet.add(st.e); cnt.set(st.e, (cnt.get(st.e) || 0) + 1); nodes.add(st.from); nodes.add(st.to);
+      const nx = result.steps[i + 1];
+      if (nx && nx.e === st.e && nx.from === st.to) uturns.push(st.to);
+    });
+    cnt.forEach((c, e) => { if (c >= 2) backSet.add(e); });
+    for (let e = 0; e < eng.E; e++) if (!routeSet.has(e) && (nodes.has(eng.eu[e]) || nodes.has(eng.ev[e]))) adjSet.add(e);
+  }
   function computeSoon() { clearTimeout(routeTimer); setStatus("Beregner…"); routeTimer = setTimeout(compute, 60); }
   function compute() {
     if (!eng) return;
-    if (!pts.start || !pts.stop) { result = null; showResult(); setStatus("Sett start og stopp i kartet."); schedule(); return; }
+    if (!pts.start || !pts.stop) { result = null; analyse(); showResult(); setStatus("Sett start og stopp i kartet."); schedule(); return; }
     const buf = +$("buffer").value, t = performance.now();
     result = eng.route(params(), { start: pts.start.node, stop: pts.stop.node, vias: pts.vias.map(v => ({ x: v.x, y: v.y, r: buf })) });
-    showResult(); schedule();
+    analyse(); showResult(); schedule();
     setStatus(result.error ? "Ingen rute" : `Rute beregnet på ${Math.round(performance.now() - t)} ms`);
   }
   function showResult() {
     const msgs = $("msgs"), tiles = $("tiles"), bar = $("bar");
     msgs.textContent = ""; tiles.textContent = ""; bar.textContent = "";
+    const hasRoute = !!(result && result.steps);
+    $("gpx").disabled = !hasRoute; $("lysbtn").disabled = !hasRoute;
+    if (!hasRoute) { $("lys").hidden = true; $("lysbtn").setAttribute("aria-expanded", "false"); }
     const add = (t, cls) => { const d = document.createElement("div"); d.className = "msg " + (cls || ""); d.textContent = t; msgs.appendChild(d); };
     if (!result) { add("Sett start og stopp i kartet for å få et ruteforslag.", "info"); drawProfile(null); return; }
     if (result.error) {
@@ -728,6 +797,11 @@ function buildEngine(G) {
     tile(fmt(s.km[1]), "selve turen");
     tile(fmt(s.km[0] + s.km[2]), `transport (inn ${fmt(s.km[0])}, ut ${fmt(s.km[2])})`);
     tile(`+${Math.round(s.up)} / −${Math.round(s.down)} m`, "stigning / fall");
+    if (backSet.size) {
+      let bm = 0; backSet.forEach(e => bm += eng.len[e]);
+      const tot = s.km[0] + s.km[1] + s.km[2];
+      add(`${fmt(bm)} (${Math.round(100 * bm / tot)} %) sykles samme vei tilbake. Det er markert med oransje striper i kartet, og ${uturns.length} vendepunkt er merket med en vendepil.`);
+    }
     if (s.km[0] + s.km[2] > 0) add("Transport inn og ut (maks 2 km per ende) kan gå på asfalt og regnes ikke som selve turen. Den er stiplet i kartet.", "info");
     s.warnings.forEach(w => {
       if (w.t === "asfalt") add(`${fmt(w.km)} av turen går på asfalt selv om asfalt er avslått. Appen fant ingen bedre vei mellom punktene.`);
@@ -748,6 +822,7 @@ function buildEngine(G) {
       wrap.append(b, lg); bar.appendChild(wrap);
     }
     drawProfile(s.profil);
+    if (!$("lys").hidden) calcLight();
   }
   function drawProfile(p) {
     const c = $("prof"), r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
@@ -769,6 +844,100 @@ function buildEngine(G) {
     g.strokeStyle = css("--accent"); g.lineWidth = 2; g.stroke();
   }
 
+  // ---------- GPX ----------
+  function exportGPX() {
+    if (!result || !result.steps) return;
+    const segs = [[], [], []];
+    result.steps.forEach(st => {
+      const g = eng.geom[st.e], fwd = eng.eu[st.e] === st.from, n = g.length / 2, arr = segs[st.ph];
+      for (let k = 0; k < n; k++) {
+        const j = fwd ? k : n - 1 - k, [la, lo] = w2ll(g[2 * j], g[2 * j + 1]);
+        const a = la.toFixed(6), b = lo.toFixed(6), last = arr[arr.length - 1];
+        if (!last || last[0] !== a || last[1] !== b) arr.push([a, b]);
+      }
+    });
+    const s = result.summary, tot = (s.km[0] + s.km[1] + s.km[2]) / 1000;
+    const name = `MTB Kristiansand ${tot.toFixed(1)} km (${params().mode})`;
+    let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="MTB-ruteplanlegger (IS-930 prototype)" xmlns="http://www.topografix.com/GPX/1/1">\n';
+    x += `<metadata><name>${name}</name><desc>Prototype. Rutedata fra OpenStreetMap. Uten høydedata.</desc></metadata>\n<trk><name>${name}</name>\n`;
+    segs.forEach(a => { if (!a.length) return; x += "<trkseg>\n"; a.forEach(p => { x += `<trkpt lat="${p[0]}" lon="${p[1]}"/>\n`; }); x += "</trkseg>\n"; });
+    x += "</trk>\n</gpx>\n";
+    const blob = new Blob([x], { type: "application/gpx+xml" }), url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = `mtb-kristiansand-${tot.toFixed(1).replace(".", "-")}km.gpx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    setStatus(`GPX lastet ned (${segs.reduce((n, a) => n + a.length, 0)} punkter)`);
+  }
+  $("gpx").onclick = exportGPX;
+
+  // ---------- Lysforhold ----------
+  const OSLO = "Europe/Oslo", RAD = Math.PI / 180;
+  function tzOffsetMin(ts) {
+    const p = {}; new Intl.DateTimeFormat("en-CA", { timeZone: OSLO, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(ts)).forEach(q => p[q.type] = q.value);
+    return (Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ts) / 60000;
+  }
+  function osloToUtc(d, t) {
+    const [y, m, dd] = d.split("-").map(Number), [h, mi] = t.split(":").map(Number), local = Date.UTC(y, m - 1, dd, h, mi);
+    let ts = local - tzOffsetMin(local) * 60000; ts = local - tzOffsetMin(ts) * 60000; return ts;
+  }
+  const fmtT = ts => new Intl.DateTimeFormat("nb-NO", { timeZone: OSLO, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(ts));
+  function sunElev(ts, lat, lon) {   // solhøyde i grader (enkel astronomisk modell, uten refraksjon)
+    const n = ts / 86400000 + 2440587.5 - 2451545.0;
+    const L = (280.460 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * RAD;
+    const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD, eps = (23.439 - 0.0000004 * n) * RAD;
+    const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+    const gmst = ((18.697374558 + 24.06570982441908 * n) % 24) * 15, H = (gmst + lon) * RAD - ra, phi = lat * RAD;
+    return Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / RAD;
+  }
+  const THR = { klar: -4, delvis: -2, overskyet: 0 };      // solhøyde (°) der det regnes som for mørkt uten lykt
+  function calcLight() {
+    const out = $("lysout"); out.textContent = "";
+    const add = (t, cls) => { const d = document.createElement("div"); d.className = "msg " + (cls || ""); d.textContent = t; out.appendChild(d); };
+    const cvb = $("lysbar"); cvb.hidden = true;
+    if (!result || !result.summary || !pts.start) { add("Lag en rute først.", "info"); return; }
+    const date = $("ldate").value, time = $("ltime").value, speed = +$("lspeed").value, wx = $("lwx").value;
+    if (!date || !time || !(speed > 0)) { add("Fyll inn dato, starttid og snittfart.", "bad"); return; }
+    const s = result.summary, tot = (s.km[0] + s.km[1] + s.km[2]) / 1000, durMin = Math.round(tot / speed * 60);
+    const forest = s.km[1] > 0 ? (s.katKm[0] + s.katKm[1] + s.katKm[2]) / s.km[1] : 0, inForest = forest >= 0.5;
+    const thr = THR[wx] + (inForest ? 1.5 : 0);
+    const [lat, lon] = w2ll(pts.start.x, pts.start.y);
+    const t0 = osloToUtc(date, time), t1 = t0 + durMin * 60000, MIN = 60000;
+    // sol opp/ned (-0,833°) for dagen, og første mørke etter start
+    const d0 = osloToUtc(date, "00:00");
+    let rise = null, set = null, prev = sunElev(d0, lat, lon);
+    for (let i = 1; i <= 1440; i++) { const e = sunElev(d0 + i * MIN, lat, lon); if (prev < -0.833 && e >= -0.833 && rise === null) rise = d0 + i * MIN; if (prev >= -0.833 && e < -0.833) set = d0 + i * MIN; prev = e; }
+    let dark = 0, firstDark = null;
+    for (let t = t0; t < t1; t += MIN) if (sunElev(t, lat, lon) < thr) { dark++; if (firstDark === null) firstDark = t; }
+    let nextDark = null; for (let t = t1; t < t1 + 24 * 60 * MIN; t += MIN) if (sunElev(t, lat, lon) < thr) { nextDark = t; break; }
+    add(`Soloppgang ${rise ? fmtT(rise) : "–"} · solnedgang ${set ? fmtT(set) : "–"} (ved startpunktet). Turen: ${fmtT(t0)}–${fmtT(t1)} (${durMin} min ved ${speed} km/t).`, "info");
+    if (dark > 0) {
+      const start = sunElev(t0, lat, lon) < thr;
+      add(start ? `Ta med lykt. Det er allerede for mørkt ved start, og omtrent ${Math.round(100 * dark / durMin)} % av turen går i mørke.`
+                : `Ta med lykt. Det blir for mørkt fra ca. kl. ${fmtT(firstDark)}, og omtrent ${dark} min (${Math.round(100 * dark / durMin)} %) av turen går i mørke.`, "");
+    } else {
+      const margin = nextDark ? Math.round((nextDark - t1) / MIN) : null;
+      if (margin !== null && margin < 30) add(`Grensetilfelle. Du er ferdig ca. ${margin} min før det regnes som for mørkt (kl. ${fmtT(nextDark)}). Ta gjerne med en liten lykt.`);
+      else add(`Lykt trolig ikke nødvendig.${margin !== null ? ` Du er ferdig ca. ${margin} min før det regnes som for mørkt (kl. ${fmtT(nextDark)}).` : ""}`, "ok");
+    }
+    add(`Regel: lykt trengs når solhøyden er under ${thr.toString().replace(".", ",").replace("-", "−")}° (${{ klar: "skyfritt −4°", delvis: "delvis skyet −2°", overskyet: "overskyet 0°" }[wx]}${inForest ? ", +1,5° fordi mer enn halvparten går i skog/på sti" : ""}). Enkel tommelfingerregel, ikke validert mot opplevd lys.`, "info");
+    // stolpe: lys/mørke rundt turen
+    const w0 = t0 - 45 * MIN, w1 = t1 + 45 * MIN, span = w1 - w0, dpr = window.devicePixelRatio || 1;
+    cvb.hidden = false;
+    const r = cvb.getBoundingClientRect(), W = r.width || 300, H = 44; cvb.width = Math.round(W * dpr); cvb.height = H * dpr;
+    const g = cvb.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let x = 0; x < W; x++) { const ts = w0 + span * x / W; g.fillStyle = sunElev(ts, lat, lon) < thr ? "#31405a" : "#f2d978"; g.fillRect(x, 0, 1.2, 26); }
+    const xs = W * (t0 - w0) / span, xe = W * (t1 - w0) / span;
+    g.fillStyle = "#1d6a4c"; g.fillRect(xs, 29, xe - xs, 6);
+    g.fillStyle = css("--muted"); g.font = "10px " + css("--font"); g.textBaseline = "top";
+    g.textAlign = "left"; g.fillText(fmtT(t0), Math.max(0, xs), 36); g.textAlign = "right"; g.fillText(fmtT(t1), Math.min(W, xe), 36);
+  }
+  $("lysbtn").onclick = () => {
+    const box = $("lys"); box.hidden = !box.hidden; $("lysbtn").setAttribute("aria-expanded", String(!box.hidden));
+    if (!box.hidden) { if (!$("ldate").value) $("ldate").value = new Intl.DateTimeFormat("en-CA", { timeZone: OSLO }).format(new Date()); calcLight(); }
+  };
+  $("lyscalc").onclick = calcLight;
+  ["ldate", "ltime", "lwx", "lspeed"].forEach(id => $(id).addEventListener("change", () => { if (!$("lys").hidden) calcLight(); }));
+
   // ---------- Kontroller ----------
   function legend() {
     const m = $("view").value, box = $("legend"); box.textContent = "";
@@ -786,7 +955,7 @@ function buildEngine(G) {
   }
   $("view").onchange = () => { legend(); schedule(); };
   $("basemap").onchange = setBasemap;
-  $("dim").onchange = schedule;
+  $("dim").onchange = schedule; $("hideroad").onchange = schedule; $("focus").onchange = schedule;
   $("buffer").oninput = () => { $("bufferV").textContent = $("buffer").value + " m"; schedule(); computeSoon(); };
   $("maxst").oninput = () => { const v = +$("maxst").value; $("maxstV").textContent = v >= 40 ? "av" : v + " %"; computeSoon(); };
   ["grus", "asfalt", "lyskryss", "kryss"].forEach(id => $(id).onchange = computeSoon);

@@ -11,3 +11,10 @@ Kilder: Veinett © OpenStreetMap-bidragsytere (ODbL). Høydedata: Kartverket DTM
 Kun åpne data. Ingen personopplysninger.
 
 Lokal kjøring: `python -m http.server 8000` og åpne http://localhost:8000 (fetch fungerer ikke fra file://).
+
+## Funksjoner (v1.1)
+- Start, stopp og via-punkter med buffer, flyt/teknisk, grus/asfalt, unngå lyskryss og trafikkerte kryss
+- Oransje striper og vendepil der samme vei sykles tilbake
+- GPX-eksport av ruten (uten høydedata)
+- «Beregn lysforhold»: solhøyde for dato og tid, med skyfritt/delvis skyet/overskyet (enkel tommelfingerregel)
+- Fargefokus: farge kun på ruten, ruten og tilstøtende strekninger, eller alle
