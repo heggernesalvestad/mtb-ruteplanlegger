@@ -3,7 +3,9 @@
 Prototype laget for IS-930 (UiA), prosjektoppgaven. Frontend-only kartapp: én HTML-fil + én datafil, ingen backend.
 
 - `index.html` – appen (Leaflet fra CDN, ruting-motor inline)
-- `sykkelgraf.json` – vegnett/sti-graf med scorer (generert fra OpenStreetMap og Kartverket DTM 10 i en Colab-notebook)
+- `sykkelgraf.json` – vegnett/sti-graf med scorer (v1.1, generert fra OpenStreetMap og Kartverket DTM 10 i en Colab-notebook)
+- `sykkelrute_v1.ipynb` – Colab-notebook som bygger grafen ([åpne i Colab](https://colab.research.google.com/github/heggernesalvestad/mtb-ruteplanlegger/blob/main/sykkelrute_v1.ipynb))
+- `validering/` – lokalkunnskapstesten for v1.1: egne vurderinger av 13 strekninger (`lokalkunnskapstest_v1.1.csv`) og scorene de ble sammenlignet med (`score_v1.1.csv`)
 
 Flyt- og teknisk score er en grov heuristikk, ikke validert mot ekte turer.
 
